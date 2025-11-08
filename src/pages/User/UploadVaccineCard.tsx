@@ -1,385 +1,264 @@
-import React, { useState, useRef, useEffect } from "react";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import React, { useState, useRef } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Upload, FileImage, CheckCircle2, Loader2, X } from "lucide-react";
-import { gsap } from "gsap";
-import type { OCRResult, OCRVaccineData } from "@/types";
+import { Upload, CheckCircle2, Loader2, AlertCircle } from "lucide-react";
 
-const simulateOCR = (): Promise<OCRResult> => {
-  return new Promise((resolve) => {
-    setTimeout(() => {
-      resolve({
-        success: true,
-        data: [
-          {
-            vaccineName: "COVID-19 Pfizer",
-            dose: "Dose 1",
-            date: "2024-01-15",
-            doseId: "COV-PF-001",
-            provider: "City Medical Center",
-            lotNumber: "EL9261",
-          },
-          {
-            vaccineName: "COVID-19 Pfizer",
-            dose: "Dose 2",
-            date: "2024-02-15",
-            doseId: "COV-PF-002",
-            provider: "City Medical Center",
-            lotNumber: "EL9262",
-          },
-          {
-            vaccineName: "Influenza",
-            dose: "Annual",
-            date: "2024-03-20",
-            doseId: "FLU-AN-001",
-            provider: "Community Health Clinic",
-            lotNumber: "FLU2024",
-          },
-        ],
-      });
-    }, 2500);
-  });
-};
+interface ExtractedRecord {
+  date: string;
+  doseId: string;
+  provider: string;
+  lotNumber: string;
+}
 
 export default function UploadVaccineCard() {
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [processing, setProcessing] = useState(false);
-  const [ocrResults, setOcrResults] = useState<OCRResult | null>(null);
-  const [imported, setImported] = useState(false);
+  const [extracted, setExtracted] = useState<ExtractedRecord | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const dropZoneRef = useRef<HTMLDivElement>(null);
-  const resultsRef = useRef<(HTMLDivElement | null)[]>([]);
 
-  useEffect(() => {
-    if (ocrResults) {
-      const ctx = gsap.context(() => {
-        gsap.from(resultsRef.current.filter(Boolean), {
-          y: 20,
-          opacity: 0,
-          stagger: 0.1,
-          duration: 0.6,
-          ease: "power3.out",
-        });
-      });
-      return () => ctx.revert();
-    }
-  }, [ocrResults]);
+  const mockExtractedData: ExtractedRecord = {
+    date: "2024-10-15",
+    doseId: "COV-PF-003",
+    provider: "City Medical Center",
+    lotNumber: "ABC123456XYZ",
+  };
 
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file && file.type.startsWith("image/")) {
-      setSelectedFile(file);
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setPreview(reader.result as string);
-        setTimeout(() => {
-          const previewImage = document.querySelector(".preview-image");
-          if (previewImage) {
-            gsap.from(previewImage, {
-              scale: 0.8,
-              opacity: 0,
-              duration: 0.5,
-              ease: "back.out(1.7)",
-            });
-          }
-        }, 0);
-      };
-      reader.readAsDataURL(file);
-      setOcrResults(null);
-      setImported(false);
+    if (!file) return;
+
+    // Validate file type
+    const validTypes = ["image/png", "image/jpeg"];
+    if (!validTypes.includes(file.type)) {
+      setError("Only PNG, JPG, or JPEG files are allowed");
+      return;
     }
+
+    // Validate file size (10MB)
+    if (file.size > 10 * 1024 * 1024) {
+      setError("File size must be less than 10MB");
+      return;
+    }
+
+    setError(null);
+    setUploading(true);
+
+    // Simulate upload and processing
+    setTimeout(() => {
+      setUploading(false);
+      setProcessing(true);
+
+      setTimeout(() => {
+        setProcessing(false);
+        setExtracted(mockExtractedData);
+      }, 2000);
+    }, 1000);
   };
 
-  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const file = e.dataTransfer.files?.[0];
-    if (file && file.type.startsWith("image/")) {
-      setSelectedFile(file);
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setPreview(reader.result as string);
-      };
-      reader.readAsDataURL(file);
-      setOcrResults(null);
-      setImported(false);
-    }
-  };
-
-  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+  const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
   };
 
-  const handleProcessImage = async () => {
-    if (!selectedFile) return;
-    setProcessing(true);
-    try {
-      const results = await simulateOCR();
-      setOcrResults(results);
-    } catch (error) {
-      console.error("OCR processing failed:", error);
-    } finally {
-      setProcessing(false);
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const files = e.dataTransfer.files;
+    if (files.length > 0) {
+      fileInputRef.current!.files = files;
+      const event = {
+        target: { files },
+      } as unknown as React.ChangeEvent<HTMLInputElement>;
+      handleFileUpload(event);
     }
   };
 
-  const handleImportData = () => {
-    setImported(true);
-    setTimeout(() => {
-      const importSuccess = document.querySelector(".import-success");
-      if (importSuccess) {
-        gsap.from(importSuccess, {
-          scale: 0.8,
-          opacity: 0,
-          duration: 0.5,
-          ease: "back.out(1.7)",
-        });
-      }
-    }, 0);
-    setTimeout(() => {
-      setSelectedFile(null);
-      setPreview(null);
-      setOcrResults(null);
-      setImported(false);
-    }, 2000);
-  };
-
-  const handleClear = () => {
-    gsap.to([".preview-image"], {
-      opacity: 0,
-      duration: 0.3,
-      onComplete: () => {
-        setSelectedFile(null);
-        setPreview(null);
-        setOcrResults(null);
-        setImported(false);
-        if (fileInputRef.current) {
-          fileInputRef.current.value = "";
-        }
-      },
-    });
+  const handleReset = () => {
+    setExtracted(null);
+    setUploading(false);
+    setProcessing(false);
+    setError(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-950 via-slate-900 to-blue-900 p-4 md:p-8">
-      <div className="max-w-5xl mx-auto space-y-6">
-        <div className="bg-gradient-to-r from-blue-600 to-blue-500 rounded-xl p-6 shadow-xl border border-blue-400/30">
-          <h1 className="text-3xl font-bold text-white mb-2">
+    <div className="min-h-screen bg-gradient-to-br from-background via-background to-primary/5 p-6">
+      <div className="max-w-2xl mx-auto space-y-6">
+        <div className="text-center mb-8">
+          <h1 className="text-4xl font-bold text-foreground mb-2">
             Upload Vaccine Card
           </h1>
-          <p className="text-blue-100">
+          <p className="text-muted-foreground text-lg">
             Upload a photo of your vaccination card for automatic data
             extraction
           </p>
         </div>
 
-        {imported && (
-          <Alert className="import-success bg-blue-600 border-blue-400">
-            <CheckCircle2 className="h-5 w-5 text-white" />
-            <AlertDescription className="text-white">
-              Data imported successfully to your profile!
-            </AlertDescription>
+        {error && (
+          <Alert className="bg-destructive/10 border-destructive/30 text-destructive">
+            <AlertCircle className="h-5 w-5" />
+            <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
 
-        <Card className="bg-blue-900/40 border-blue-500/30">
-          <CardHeader>
-            <CardTitle className="text-blue-100">Upload Image</CardTitle>
-            <CardDescription className="text-blue-300">
-              Drag and drop or click to upload
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            {!preview ? (
+        {/* Upload Area */}
+        {!extracted && (
+          <Card className="bg-card border-primary/20 border-2 border-dashed">
+            <CardContent className="pt-12 pb-12">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg"
+                onChange={handleFileUpload}
+                className="hidden"
+              />
+
               <div
-                ref={dropZoneRef}
-                onDrop={handleDrop}
                 onDragOver={handleDragOver}
+                onDrop={handleDrop}
                 onClick={() => fileInputRef.current?.click()}
-                className="border-2 border-dashed border-blue-500/50 rounded-lg p-12 text-center cursor-pointer hover:border-blue-400 hover:bg-blue-950/30 transition-all"
+                className="cursor-pointer text-center space-y-4"
               >
-                <Upload className="w-12 h-12 text-blue-400 mx-auto mb-4" />
-                <p className="text-blue-100 mb-2">
-                  Click to upload or drag and drop
-                </p>
-                <p className="text-sm text-blue-400">
-                  PNG, JPG or JPEG (max 10MB)
-                </p>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleFileSelect}
-                  className="hidden"
-                />
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div className="relative">
-                  <img
-                    src={preview}
-                    alt="Preview"
-                    className="preview-image w-full h-64 object-cover rounded-lg"
-                  />
-                  <Button
-                    onClick={handleClear}
-                    variant="destructive"
-                    size="icon"
-                    className="absolute top-2 right-2"
-                  >
-                    <X className="w-4 h-4" />
-                  </Button>
+                <div className="flex justify-center">
+                  {uploading || processing ? (
+                    <div className="p-4 bg-primary/10 rounded-full">
+                      <Loader2 className="h-12 w-12 text-primary animate-spin" />
+                    </div>
+                  ) : (
+                    <div className="p-4 bg-primary/10 rounded-full">
+                      <Upload className="h-12 w-12 text-primary" />
+                    </div>
+                  )}
                 </div>
 
-                {!ocrResults && !processing && (
-                  <Button
-                    onClick={handleProcessImage}
-                    className="w-full bg-blue-600 hover:bg-blue-500 text-white"
-                  >
-                    <FileImage className="w-4 h-4 mr-2" />
-                    Process Image
-                  </Button>
-                )}
-
-                {processing && (
-                  <div className="flex items-center justify-center p-8 bg-blue-950/50 rounded-lg border border-blue-500/20">
-                    <Loader2 className="w-8 h-8 text-blue-400 animate-spin mr-3" />
-                    <div>
-                      <p className="text-blue-100 font-semibold">
-                        Processing image...
-                      </p>
-                      <p className="text-sm text-blue-300">
-                        Extracting vaccination data
-                      </p>
-                    </div>
+                {uploading ? (
+                  <div>
+                    <p className="text-foreground font-semibold">
+                      Uploading...
+                    </p>
+                  </div>
+                ) : processing ? (
+                  <div>
+                    <p className="text-foreground font-semibold">
+                      Processing image...
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      Extracting vaccination data
+                    </p>
+                  </div>
+                ) : (
+                  <div>
+                    <p className="text-foreground font-semibold">
+                      Click to upload or drag and drop
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      PNG, JPG or JPEG (max 10MB)
+                    </p>
                   </div>
                 )}
               </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="p-4 bg-blue-950/50 rounded-lg border border-blue-500/20">
-                <p className="text-sm text-blue-300 mb-1">Supported</p>
-                <p className="text-lg font-semibold text-blue-100">
-                  All card types
-                </p>
-              </div>
-              <div className="p-4 bg-blue-950/50 rounded-lg border border-blue-500/20">
-                <p className="text-sm text-blue-300 mb-1">Accuracy</p>
-                <p className="text-lg font-semibold text-blue-100">
-                  98%+ accurate
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {ocrResults && (
-          <Card className="bg-blue-900/40 border-blue-500/30">
-            <CardHeader>
-              <CardTitle className="text-blue-100">Extracted Data</CardTitle>
-              <CardDescription className="text-blue-300">
-                Review and import your vaccination records
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {ocrResults.data.map((record: OCRVaccineData, index: number) => (
-                <div
-                  key={index}
-                  ref={(el) => {
-                    resultsRef.current[index] = el;
-                  }}
-                  className="p-4 bg-blue-950/50 rounded-lg border border-blue-500/20"
-                >
-                  <div className="flex items-start justify-between mb-3">
-                    <div>
-                      <h3 className="text-lg font-semibold text-blue-100">
-                        {record.vaccineName}
-                      </h3>
-                      <Badge className="mt-1 bg-blue-600 text-white">
-                        {record.dose}
-                      </Badge>
-                    </div>
-                    <CheckCircle2 className="w-6 h-6 text-green-400" />
-                  </div>
-                  <div className="grid grid-cols-2 gap-3 text-sm">
-                    <div>
-                      <p className="text-blue-400">Date:</p>
-                      <p className="text-blue-100">{record.date}</p>
-                    </div>
-                    <div>
-                      <p className="text-blue-400">Dose ID:</p>
-                      <p className="text-blue-100">{record.doseId}</p>
-                    </div>
-                    <div>
-                      <p className="text-blue-400">Provider:</p>
-                      <p className="text-blue-100">{record.provider}</p>
-                    </div>
-                    <div>
-                      <p className="text-blue-400">Lot Number:</p>
-                      <p className="text-blue-100">{record.lotNumber}</p>
-                    </div>
-                  </div>
-                </div>
-              ))}
-              <Button
-                onClick={handleImportData}
-                className="w-full bg-blue-600 hover:bg-blue-500 text-white"
-              >
-                <CheckCircle2 className="w-4 h-4 mr-2" />
-                Import All Records
-              </Button>
             </CardContent>
           </Card>
         )}
 
-        <Card className="bg-blue-900/40 border-blue-500/30">
-          <CardHeader>
-            <CardTitle className="text-blue-100">How It Works</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-4">
-              {[
-                {
-                  step: "1",
-                  text: "Take a clear photo of your vaccination card",
-                },
-                {
-                  step: "2",
-                  text: "AI extracts vaccine names, dates, and dose IDs",
-                },
-                {
-                  step: "3",
-                  text: "Review extracted information for accuracy",
-                },
-                {
-                  step: "4",
-                  text: "Data is automatically added to your profile",
-                },
-              ].map((item, index) => (
-                <div
-                  key={index}
-                  className="flex items-center gap-4 p-3 bg-blue-950/50 rounded-lg"
-                >
-                  <div className="w-10 h-10 rounded-full bg-blue-600 flex items-center justify-center text-white font-bold">
-                    {item.step}
-                  </div>
-                  <p className="text-blue-100">{item.text}</p>
+        {/* Features */}
+        {!extracted && (
+          <div className="grid md:grid-cols-2 gap-4">
+            <Card className="bg-card border-primary/20">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-lg text-primary">
+                  Supported
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-sm text-muted-foreground">
+                All card types (physical and digital)
+              </CardContent>
+            </Card>
+
+            <Card className="bg-card border-primary/20">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-lg text-primary">Accuracy</CardTitle>
+              </CardHeader>
+              <CardContent className="text-sm text-muted-foreground">
+                98%+ accurate data extraction
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {/* Extracted Data */}
+        {extracted && (
+          <Card className="bg-card border-primary/20">
+            <CardHeader className="border-b border-primary/10 bg-primary/10">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-5 w-5 text-green-500" />
+                <CardTitle className="text-primary">
+                  Extraction Complete
+                </CardTitle>
+              </div>
+            </CardHeader>
+
+            <CardContent className="pt-6 space-y-4">
+              <div className="grid md:grid-cols-2 gap-6">
+                <div>
+                  <p className="text-sm text-muted-foreground uppercase tracking-wide mb-2">
+                    Date
+                  </p>
+                  <p className="text-foreground font-semibold text-lg">
+                    {extracted.date}
+                  </p>
                 </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
+
+                <div>
+                  <p className="text-sm text-muted-foreground uppercase tracking-wide mb-2">
+                    Dose ID
+                  </p>
+                  <p className="text-foreground font-mono text-lg">
+                    {extracted.doseId}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-sm text-muted-foreground uppercase tracking-wide mb-2">
+                    Provider
+                  </p>
+                  <p className="text-foreground font-semibold text-lg">
+                    {extracted.provider}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-sm text-muted-foreground uppercase tracking-wide mb-2">
+                    Lot Number
+                  </p>
+                  <p className="text-foreground font-mono text-lg">
+                    {extracted.lotNumber}
+                  </p>
+                </div>
+              </div>
+
+              <div className="border-t border-primary/20 pt-6 space-y-3">
+                <Button className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold">
+                  <CheckCircle2 className="h-4 w-4 mr-2" />
+                  Save to Records
+                </Button>
+
+                <Button
+                  onClick={handleReset}
+                  variant="outline"
+                  className="w-full border-primary/30 text-foreground hover:bg-primary/10"
+                >
+                  Upload Another Card
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        )}
       </div>
     </div>
   );

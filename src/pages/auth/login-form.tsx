@@ -15,25 +15,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useState, useLayoutEffect, useRef } from "react";
 import gsap from "gsap";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useLocation } from "react-router";
 
 const loginSchema = z.object({
-  identifier: z
-    .string()
-    .min(1, "Email or phone number is required")
-    .refine(
-      (value) => {
-        // Check if it's a valid email
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        // Check if it's a valid phone number (11 digits)
-        const phoneRegex = /^[0-9]{11}$/;
-
-        return emailRegex.test(value) || phoneRegex.test(value);
-      },
-      {
-        message: "Please enter a valid email or phone number (11 digits)",
-      }
-    ),
+  userId: z.string().min(1, "User ID is required"),
   password: z.string().min(8, "Password must be at least 8 characters"),
 });
 
@@ -45,10 +30,15 @@ export function LoginForm({
 }: React.ComponentProps<"div">) {
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const formRef = useRef<HTMLFormElement>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const formRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
+  const location = useLocation();
+
+  // Get success message from location state (from verify page)
+  const verificationMessage = location.state?.message;
 
   useLayoutEffect(() => {
     // Initial animation timeline
@@ -93,7 +83,7 @@ export function LoginForm({
           });
         }
       }
-    }, formRef); // Scope GSAP animations to the form element
+    }, formRef);
 
     return () => ctx.revert();
   }, []);
@@ -153,13 +143,59 @@ export function LoginForm({
     resolver: zodResolver(loginSchema),
   });
 
-  const onSubmit = (data: LoginFormValues) => {
-    console.log(data);
+  const onSubmit = async (data: LoginFormValues) => {
     setError(null);
-    // Here you would typically make an API call to authenticate
-    // For now, we'll just simulate a successful login
-    setSubmitted(true);
-    navigate("/");
+    setIsLoading(true);
+
+    try {
+      // Call the login API
+      const response = await fetch("http://192.168.0.153:8080/auth/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          userId: data.userId,
+          password: data.password,
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null);
+        throw new Error(
+          errorData?.message || "Invalid email/phone or password"
+        );
+      }
+
+      const result = await response.json();
+      console.log("Login successful:", result);
+
+      // Store the token if provided by the API
+      if (result.token) {
+        localStorage.setItem("authToken", result.token);
+      }
+
+      // Store user data if provided
+      if (result.user) {
+        localStorage.setItem("userData", JSON.stringify(result.user));
+      }
+
+      setSubmitted(true);
+
+      // Redirect to home page after successful login
+      setTimeout(() => {
+        navigate("/");
+      }, 1500);
+    } catch (error) {
+      console.error("Login error:", error);
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Failed to login. Please try again."
+      );
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -195,37 +231,41 @@ export function LoginForm({
           </CardDescription>
         </CardHeader>
         <CardContent>
+          {verificationMessage && (
+            <Alert className="mb-4 bg-green-50 border-green-200">
+              <AlertDescription className="text-green-700">
+                {verificationMessage}
+              </AlertDescription>
+            </Alert>
+          )}
+
           {submitted && (
-            <Alert className="mb-4">
+            <Alert className="mb-4 bg-green-50 border-green-200">
               <AlertDescription className="text-green-700">
                 Login successful! Redirecting...
               </AlertDescription>
             </Alert>
           )}
+
           {error && (
-            <Alert className="mb-4">
+            <Alert className="mb-4 bg-red-50 border-red-200">
               <AlertDescription className="text-red-700">
                 {error}
               </AlertDescription>
             </Alert>
           )}
-          <form
-            ref={formRef}
-            onSubmit={handleSubmit(onSubmit)}
-            className="space-y-4"
-          >
+
+          <div ref={formRef} className="space-y-4">
             <div className="space-y-2 form-field">
-              <Label htmlFor="identifier">Email or Phone Number</Label>
+              <Label htmlFor="userId">User ID</Label>
               <Input
-                id="identifier"
+                id="userId"
                 type="text"
-                placeholder="Enter email or phone number"
-                {...register("identifier")}
+                placeholder="Enter your user ID"
+                {...register("userId")}
               />
-              {errors.identifier && (
-                <p className="text-sm text-red-500">
-                  {errors.identifier.message}
-                </p>
+              {errors.userId && (
+                <p className="text-sm text-red-500">{errors.userId.message}</p>
               )}
             </div>
 
@@ -241,12 +281,14 @@ export function LoginForm({
 
             <Button
               ref={buttonRef}
-              type="submit"
+              type="button"
               className="w-full bg-blue-600 transition-none"
+              disabled={isLoading || submitted}
+              onClick={handleSubmit(onSubmit)}
             >
-              <Link to="/verify">Sign In</Link>
+              {isLoading ? "Signing In..." : "Sign In"}
             </Button>
-          </form>
+          </div>
 
           <div className="mt-4 text-center text-sm">
             Don't have an account?{" "}
@@ -256,12 +298,12 @@ export function LoginForm({
           </div>
 
           <div className="mt-2 text-center text-sm">
-            <a
-              href="/forgot-password"
+            <Link
+              to="/forgot-password"
               className="text-blue-600 hover:underline"
             >
               Forgot your password?
-            </a>
+            </Link>
           </div>
         </CardContent>
       </Card>

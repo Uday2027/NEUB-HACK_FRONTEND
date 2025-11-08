@@ -26,30 +26,28 @@ import { Link, useNavigate } from "react-router";
 
 const signupSchema = z
   .object({
-    name: z.string().min(2, "Name must be at least 2 characters"),
+    fullName: z.string().min(2, "Name must be at least 2 characters"),
     email: z.string().email("Please enter a valid email"),
-    phone: z.string().min(11, "Phone number must be at least 11 digits"),
-    gender: z.enum(["male", "female", "other"], {
+    phoneNumber: z.string().min(11, "Phone number must be at least 11 digits"),
+    gender: z.enum(["Male", "Female", "Other"], {
       error: "Please select a gender",
     }),
     dateOfBirth: z.string().min(1, "Date of birth is required"),
-    nidBirthId: z
-      .string()
-      .min(10, "NID/Birth ID must be at least 10 characters"),
+    nid: z.string().min(10, "NID must be at least 10 characters"),
     fatherName: z
       .string()
       .min(2, "Father's name must be at least 2 characters"),
     motherName: z
       .string()
       .min(2, "Mother's name must be at least 2 characters"),
-    address: z.object({
-      roadVillage: z
-        .string()
-        .min(2, "Road/Village must be at least 2 characters"),
-      upazilla: z.string().min(2, "Upazilla must be at least 2 characters"),
-      zilla: z.string().min(2, "Zilla must be at least 2 characters"),
-      division: z.string().min(2, "Division must be at least 2 characters"),
-    }),
+    villageOrRoad: z
+      .string()
+      .min(2, "Village/Road must be at least 2 characters"),
+    upozilla: z.string().min(2, "Upazilla must be at least 2 characters"),
+    district: z.string().min(2, "District must be at least 2 characters"),
+    division: z.string().min(2, "Division must be at least 2 characters"),
+    unionName: z.string().min(2, "Union name must be at least 2 characters"),
+    postalCode: z.string().min(4, "Postal code must be at least 4 digits"),
     password: z.string().min(8, "Password must be at least 8 characters"),
     confirmPassword: z.string(),
   })
@@ -65,7 +63,9 @@ export function SignupForm({
   ...props
 }: React.ComponentProps<"div">) {
   const [submitted, setSubmitted] = useState(false);
-  const formRef = useRef<HTMLFormElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const formRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
@@ -113,7 +113,7 @@ export function SignupForm({
           });
         }
       }
-    }, formRef); // Scope GSAP animations to the form element
+    }, formRef);
 
     return () => ctx.revert();
   }, []);
@@ -130,7 +130,7 @@ export function SignupForm({
       scale: 1.05,
       duration: 0.2,
       ease: "power2.out",
-      backgroundColor: "#2563eb", // Slightly lighter blue
+      backgroundColor: "#2563eb",
       boxShadow: "0 0 20px rgba(37, 99, 235, 0.5)",
     });
 
@@ -169,21 +169,93 @@ export function SignupForm({
     resolver: zodResolver(signupSchema),
   });
 
-  const onSubmit = (data: SignupFormValues) => {
-    console.log(data);
-    setSubmitted(true);
+  const onSubmit = async (data: SignupFormValues) => {
+    setError(null);
+    setIsLoading(true);
 
     try {
-      if (data) {
-        // Pass email or phone as identifier to verify page
+      // Prepare the request body to match the API structure
+      const requestBody = {
+        nid: parseInt(data.nid),
+        fullName: data.fullName,
+        dateOfBirth: data.dateOfBirth,
+        gender: data.gender,
+        fatherName: data.fatherName,
+        motherName: data.motherName,
+        division: data.division,
+        district: data.district,
+        upozilla: data.upozilla,
+        unionName: data.unionName,
+        postalCode: parseInt(data.postalCode),
+        villageOrRoad: data.villageOrRoad,
+        phoneNumber: data.phoneNumber.startsWith("+88")
+          ? data.phoneNumber
+          : `+88${data.phoneNumber}`,
+        email: data.email,
+        password: data.password,
+      };
+
+      const response = await fetch("http://192.168.0.153:8080/auth/signup", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(requestBody),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null);
+        throw new Error(
+          errorData?.message || `HTTP error! status: ${response.status}`
+        );
+      }
+
+      const result = await response.json();
+      console.log("Signup successful:", result);
+
+      // Send OTP verification email
+      try {
+        const otpResponse = await fetch(
+          "http://192.168.0.153:8080/auth/verify",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              email: data.email,
+            }),
+          }
+        );
+
+        if (!otpResponse.ok) {
+          console.error("Failed to send OTP");
+        } else {
+          console.log("OTP sent successfully");
+        }
+      } catch (otpError) {
+        console.error("Error sending OTP:", otpError);
+      }
+
+      setSubmitted(true);
+
+      // Navigate to verify page after successful signup
+      setTimeout(() => {
         navigate("/verify", {
           state: {
-            identifier: data.email || data.phone,
+            identifier: data.email || data.phoneNumber,
           },
         });
-      }
+      }, 2000);
     } catch (error) {
-      console.log(error);
+      console.error("Signup error:", error);
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Failed to create account. Please try again."
+      );
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -221,32 +293,39 @@ export function SignupForm({
         </CardHeader>
         <CardContent>
           {submitted && (
-            <Alert className="mb-4">
+            <Alert className="mb-4 bg-green-50 border-green-200">
               <AlertDescription className="text-green-700">
-                Account created successfully! Check your email for verification.
+                Account created successfully! Redirecting to verification...
               </AlertDescription>
             </Alert>
           )}
-          <form
-            ref={formRef}
-            onSubmit={handleSubmit(onSubmit)}
-            className="space-y-6"
-          >
+
+          {error && (
+            <Alert className="mb-4 bg-red-50 border-red-200">
+              <AlertDescription className="text-red-700">
+                {error}
+              </AlertDescription>
+            </Alert>
+          )}
+
+          <div ref={formRef} className="space-y-6">
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2 form-field">
-                <Label htmlFor="name">Full Name</Label>
+                <Label htmlFor="fullName">Full Name</Label>
                 <Input
-                  id="name"
+                  id="fullName"
                   type="text"
                   placeholder="John Doe"
-                  {...register("name")}
+                  {...register("fullName")}
                 />
-                {errors.name && (
-                  <p className="text-sm text-red-500">{errors.name.message}</p>
+                {errors.fullName && (
+                  <p className="text-sm text-red-500">
+                    {errors.fullName.message}
+                  </p>
                 )}
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2 form-field">
                 <Label htmlFor="email">Email</Label>
                 <Input
                   id="email"
@@ -259,20 +338,22 @@ export function SignupForm({
                 )}
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="phone">Phone Number</Label>
+              <div className="space-y-2 form-field">
+                <Label htmlFor="phoneNumber">Phone Number</Label>
                 <Input
-                  id="phone"
+                  id="phoneNumber"
                   type="tel"
                   placeholder="01XXXXXXXXX"
-                  {...register("phone")}
+                  {...register("phoneNumber")}
                 />
-                {errors.phone && (
-                  <p className="text-sm text-red-500">{errors.phone.message}</p>
+                {errors.phoneNumber && (
+                  <p className="text-sm text-red-500">
+                    {errors.phoneNumber.message}
+                  </p>
                 )}
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2 form-field">
                 <Label htmlFor="gender">Gender</Label>
                 <Controller
                   name="gender"
@@ -286,9 +367,9 @@ export function SignupForm({
                         <SelectValue placeholder="Select gender" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="male">Male</SelectItem>
-                        <SelectItem value="female">Female</SelectItem>
-                        <SelectItem value="other">Other</SelectItem>
+                        <SelectItem value="Male">Male</SelectItem>
+                        <SelectItem value="Female">Female</SelectItem>
+                        <SelectItem value="Other">Other</SelectItem>
                       </SelectContent>
                     </Select>
                   )}
@@ -300,7 +381,7 @@ export function SignupForm({
                 )}
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2 form-field">
                 <Label htmlFor="dateOfBirth">Date of Birth</Label>
                 <Input
                   id="dateOfBirth"
@@ -314,22 +395,20 @@ export function SignupForm({
                 )}
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="nidBirthId">NID/Birth ID</Label>
+              <div className="space-y-2 form-field">
+                <Label htmlFor="nid">NID</Label>
                 <Input
-                  id="nidBirthId"
+                  id="nid"
                   type="text"
-                  placeholder="Enter NID or Birth ID"
-                  {...register("nidBirthId")}
+                  placeholder="Enter NID number"
+                  {...register("nid")}
                 />
-                {errors.nidBirthId && (
-                  <p className="text-sm text-red-500">
-                    {errors.nidBirthId.message}
-                  </p>
+                {errors.nid && (
+                  <p className="text-sm text-red-500">{errors.nid.message}</p>
                 )}
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2 form-field">
                 <Label htmlFor="fatherName">Father's Name</Label>
                 <Input
                   id="fatherName"
@@ -343,7 +422,7 @@ export function SignupForm({
                 )}
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2 form-field">
                 <Label htmlFor="motherName">Mother's Name</Label>
                 <Input
                   id="motherName"
@@ -361,58 +440,75 @@ export function SignupForm({
             <div className="space-y-4">
               <h3 className="font-medium">Address Information</h3>
               <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="roadVillage">Road/Village</Label>
+                <div className="space-y-2 form-field">
+                  <Label htmlFor="villageOrRoad">Village/Road</Label>
                   <Input
-                    id="roadVillage"
+                    id="villageOrRoad"
                     type="text"
-                    {...register("address.roadVillage")}
+                    {...register("villageOrRoad")}
                   />
-                  {errors.address?.roadVillage && (
+                  {errors.villageOrRoad && (
                     <p className="text-sm text-red-500">
-                      {errors.address.roadVillage.message}
+                      {errors.villageOrRoad.message}
                     </p>
                   )}
                 </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="upazilla">Upazilla</Label>
+                <div className="space-y-2 form-field">
+                  <Label htmlFor="unionName">Union Name</Label>
                   <Input
-                    id="upazilla"
+                    id="unionName"
                     type="text"
-                    {...register("address.upazilla")}
+                    {...register("unionName")}
                   />
-                  {errors.address?.upazilla && (
+                  {errors.unionName && (
                     <p className="text-sm text-red-500">
-                      {errors.address.upazilla.message}
+                      {errors.unionName.message}
                     </p>
                   )}
                 </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="zilla">Zilla</Label>
-                  <Input
-                    id="zilla"
-                    type="text"
-                    {...register("address.zilla")}
-                  />
-                  {errors.address?.zilla && (
+                <div className="space-y-2 form-field">
+                  <Label htmlFor="upozilla">Upazilla</Label>
+                  <Input id="upozilla" type="text" {...register("upozilla")} />
+                  {errors.upozilla && (
                     <p className="text-sm text-red-500">
-                      {errors.address.zilla.message}
+                      {errors.upozilla.message}
                     </p>
                   )}
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-2 form-field">
+                  <Label htmlFor="district">District</Label>
+                  <Input id="district" type="text" {...register("district")} />
+                  {errors.district && (
+                    <p className="text-sm text-red-500">
+                      {errors.district.message}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-2 form-field">
                   <Label htmlFor="division">Division</Label>
-                  <Input
-                    id="division"
-                    type="text"
-                    {...register("address.division")}
-                  />
-                  {errors.address?.division && (
+                  <Input id="division" type="text" {...register("division")} />
+                  {errors.division && (
                     <p className="text-sm text-red-500">
-                      {errors.address.division.message}
+                      {errors.division.message}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-2 form-field">
+                  <Label htmlFor="postalCode">Postal Code</Label>
+                  <Input
+                    id="postalCode"
+                    type="text"
+                    placeholder="4560"
+                    {...register("postalCode")}
+                  />
+                  {errors.postalCode && (
+                    <p className="text-sm text-red-500">
+                      {errors.postalCode.message}
                     </p>
                   )}
                 </div>
@@ -420,7 +516,7 @@ export function SignupForm({
             </div>
 
             <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
+              <div className="space-y-2 form-field">
                 <Label htmlFor="password">Password</Label>
                 <Input
                   id="password"
@@ -434,7 +530,7 @@ export function SignupForm({
                 )}
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2 form-field">
                 <Label htmlFor="confirmPassword">Confirm Password</Label>
                 <Input
                   id="confirmPassword"
@@ -451,12 +547,14 @@ export function SignupForm({
 
             <Button
               ref={buttonRef}
-              type="submit"
+              type="button"
               className="w-full bg-blue-600 transition-none"
+              disabled={isLoading}
+              onClick={handleSubmit(onSubmit)}
             >
-              Create Account
+              {isLoading ? "Creating Account..." : "Create Account"}
             </Button>
-          </form>
+          </div>
 
           <div className="mt-4 text-center text-sm">
             Already have an account?{" "}

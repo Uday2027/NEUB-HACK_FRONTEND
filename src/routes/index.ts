@@ -8,11 +8,13 @@ import { generateRoutes } from "@/utils/generateRoutes";
 import { createBrowserRouter } from "react-router-dom";
 import { adminSidebarItems } from "./adminSidebarItems";
 import { centerSidebarItems } from "./centerSidebarItems";
-import VaccineDashboard from "@/pages/User/VaccineDashboard";
-import NotificationsComponent from "@/pages/User/NotificationComponent";
+import { NotificationComponent } from "@/pages/User/NotificationComponent";
 import ApplyVaccine from "@/pages/User/ApplyVaccine";
 import CenterMap from "@/pages/User/CenterMap";
 import VaccinationCertificate from "@/pages/User/VaccinationCertificate";
+import VaccineDashboard from "@/pages/User/VaccineDashboard";
+import UploadVaccineCard from "@/pages/User/UploadVaccineCard";
+import { AdminLoginForm } from "@/pages/auth/Admin-login";
 
 export const router = createBrowserRouter([
   {
@@ -28,7 +30,7 @@ export const router = createBrowserRouter([
         path: "dashboard",
       },
       {
-        Component: NotificationsComponent,
+        Component: NotificationComponent,
         path: "notifications",
       },
       {
@@ -42,6 +44,10 @@ export const router = createBrowserRouter([
       {
         Component: VaccinationCertificate,
         path: "vaccination-certificate",
+      },
+      {
+        Component: UploadVaccineCard,
+        path: "upload-vaccine",
       },
     ],
   },
@@ -66,5 +72,9 @@ export const router = createBrowserRouter([
   {
     Component: VerifyPage,
     path: "verify",
+  },
+  {
+    Component: AdminLoginForm,
+    path: "login/admin",
   },
 ]);

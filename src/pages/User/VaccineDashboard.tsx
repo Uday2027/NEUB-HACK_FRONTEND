@@ -1,497 +1,502 @@
-import { useState, useEffect, useRef } from "react";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { useState, useEffect } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
-  Bell,
-  Calendar,
+  Activity,
   CheckCircle2,
   Clock,
+  AlertCircle,
+  Calendar,
+  TrendingUp,
+  LogOut,
+  RefreshCw,
   Download,
-  MapPin,
-  Plus,
-  Heart,
 } from "lucide-react";
-import { gsap } from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
-import type {
-  TabValue,
-  UpcomingVaccine,
-  UserData,
-  VaccineRecord,
-} from "@/types";
+import { useNavigate } from "react-router";
 
-gsap.registerPlugin(ScrollTrigger);
+interface Appointment {
+  appointment_id: number;
+  center_id: number;
+  dose_id: string;
+  staff_id: number;
+  status: string;
+  user_id: number;
+  vaccination_date: string;
+  vaccine_id: string;
+}
 
-const userData: UserData = {
-  name: "John Doe",
-  id: "VAX-2024-001234",
-  email: "john.doe@example.com",
-  phone: "+1234567890",
-  completedVaccines: [
-    {
-      id: 1,
-      name: "COVID-19 Pfizer",
-      dose: "Dose 1",
-      date: "2024-01-15",
-      doseId: "COV-PF-001",
-    },
-    {
-      id: 2,
-      name: "COVID-19 Pfizer",
-      dose: "Dose 2",
-      date: "2024-02-15",
-      doseId: "COV-PF-002",
-    },
-    {
-      id: 3,
-      name: "Influenza",
-      dose: "Annual",
-      date: "2024-03-20",
-      doseId: "FLU-AN-001",
-    },
-  ],
-  upcomingVaccines: [
-    {
-      id: 4,
-      name: "COVID-19 Booster",
-      dose: "Booster 1",
-      date: "2024-12-15",
-      dueDate: "2024-12-15",
-      doseId: "COV-PF-003",
-      status: "scheduled",
-      center: "City Medical Center",
-      time: "10:00 AM",
-    },
-  ],
-  dueVaccines: [
-    {
-      id: 5,
-      name: "Hepatitis B",
-      dose: "Dose 1",
-      dueDate: "2024-11-20",
-      recommendedDoseId: "HEP-B-001",
-    },
-    {
-      id: 6,
-      name: "Tetanus",
-      dose: "Booster",
-      dueDate: "2024-11-25",
-      recommendedDoseId: "TET-BST-001",
-    },
-  ],
-  wishlist: [
-    {
-      id: 7,
-      name: "HPV Vaccine",
-      dose: "Dose 1",
-      center: "Downtown Health Clinic",
-      notifyWhenAvailable: true,
-    },
-  ],
-};
+interface DashboardData {
+  full_name: string;
+  nid_or_birth_registration_no: number;
+  completed: number;
+  upcoming: number;
+  urgent: number;
+  history: Appointment[];
+  future: Appointment[];
+}
 
 export default function VaccineDashboard() {
-  const [activeTab, setActiveTab] = useState<TabValue>("overview");
-  const headerRef = useRef<HTMLDivElement>(null);
-  const cardsRef = useRef<(HTMLDivElement | null)[]>([]);
-  const statsRef = useRef<(HTMLDivElement | null)[]>([]);
+  const [dashboardData, setDashboardData] = useState<DashboardData | null>(
+    null
+  );
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const navigate = useNavigate();
+
+  const fetchDashboardData = async () => {
+    try {
+      setError(null);
+
+      // Get user ID and token from localStorage (stored during login)
+      const userData = localStorage.getItem("userData");
+      const authToken = localStorage.getItem("authToken");
+
+      console.log("User data from localStorage:", userData);
+      console.log("Auth token:", authToken ? "Present" : "Missing");
+
+      if (!userData) {
+        setError("No user data found. Please login again.");
+        navigate("/login");
+        return;
+      }
+
+      if (!authToken) {
+        setError("No authentication token found. Please login again.");
+        navigate("/login");
+        return;
+      }
+
+      const user = JSON.parse(userData);
+      console.log("Parsed user:", user);
+
+      const userId = user.nid_or_birth_registration_no || user.id;
+      console.log("User ID:", userId);
+
+      const url = `http://192.168.0.115:8000/user/dashboard/?nid_or_birth_registration_no=${userId}`;
+      console.log("Fetching from URL:", url);
+
+      const response = await fetch(url, {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${authToken}`,
+        },
+      });
+
+      console.log("Response status:", response.status);
+      console.log("Response ok:", response.ok);
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error("Error response:", errorText);
+
+        if (response.status === 401 || response.status === 403) {
+          setError("Session expired. Please login again.");
+          localStorage.removeItem("userData");
+          localStorage.removeItem("authToken");
+          navigate("/login");
+          return;
+        }
+
+        throw new Error(
+          `Failed to fetch dashboard data: ${response.status} - ${errorText}`
+        );
+      }
+
+      const data: DashboardData = await response.json();
+      console.log("Dashboard data received:", data);
+      setDashboardData(data);
+    } catch (err) {
+      console.error("Dashboard fetch error:", err);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to load dashboard data. Please try again."
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
 
   useEffect(() => {
-    const ctx = gsap.context(() => {
-      const tl = gsap.timeline({ defaults: { ease: "power3.out" } });
-
-      tl.from(headerRef.current, {
-        y: -50,
-        opacity: 0,
-        duration: 0.8,
-      })
-        .from(
-          statsRef.current.filter(Boolean),
-          {
-            scale: 0.8,
-            opacity: 0,
-            stagger: 0.1,
-            duration: 0.6,
-            rotationY: 15,
-          },
-          "-=0.4"
-        )
-        .from(
-          cardsRef.current.filter(Boolean),
-          {
-            y: 30,
-            opacity: 0,
-            stagger: 0.15,
-            duration: 0.8,
-          },
-          "-=0.4"
-        );
-
-      cardsRef.current.forEach((card) => {
-        if (!card) return;
-
-        const handleMouseEnter = () => {
-          gsap.to(card, {
-            y: -8,
-            scale: 1.02,
-            boxShadow: "0 20px 40px rgba(59, 130, 246, 0.4)",
-            duration: 0.3,
-            ease: "power2.out",
-          });
-        };
-
-        const handleMouseLeave = () => {
-          gsap.to(card, {
-            y: 0,
-            scale: 1,
-            boxShadow: "0 0 0 rgba(59, 130, 246, 0)",
-            duration: 0.3,
-            ease: "power2.out",
-          });
-        };
-
-        card.addEventListener("mouseenter", handleMouseEnter);
-        card.addEventListener("mouseleave", handleMouseLeave);
-      });
-    });
-
-    return () => ctx.revert();
+    fetchDashboardData();
   }, []);
 
-  const handleDownloadCertificate = (vaccine: VaccineRecord) => {
-    const button = document.activeElement as HTMLButtonElement;
-    if (button) {
-      gsap.to(button, {
-        scale: 0.9,
-        duration: 0.1,
-        yoyo: true,
-        repeat: 1,
-        ease: "power2.inOut",
-      });
-    }
-    alert(`Downloading certificate for ${vaccine.name} - ${vaccine.dose}`);
+  const handleRefresh = () => {
+    setRefreshing(true);
+    fetchDashboardData();
   };
 
-  const handleCancelAppointment = (vaccine: UpcomingVaccine) => {
-    if (
-      confirm(
-        `Are you sure you want to cancel your appointment for ${vaccine.name}?`
-      )
-    ) {
-      alert("Appointment cancelled successfully");
-    }
+  const handleLogout = () => {
+    localStorage.removeItem("userData");
+    localStorage.removeItem("authToken");
+    navigate("/login");
   };
 
-  const totalVaccines = userData.completedVaccines.length;
-  const upcomingCount = userData.upcomingVaccines.length;
-  const dueCount = userData.dueVaccines.length;
+  const formatDate = (dateString: string) => {
+    const date = new Date(dateString);
+    return date.toLocaleDateString("en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+  };
+
+  const formatVaccineName = (vaccineId: string) => {
+    const names: Record<string, string> = {
+      covishield: "Covishield",
+      pfizer: "Pfizer-BioNTech",
+      moderna: "Moderna",
+      sinovac: "Sinovac",
+      covaxin: "Covaxin",
+    };
+    return names[vaccineId] || vaccineId.toUpperCase();
+  };
+
+  const formatDoseId = (doseId: string) => {
+    const doses: Record<string, string> = {
+      dose1: "Dose 1",
+      dose2: "Dose 2",
+      dose3: "Dose 3",
+      booster: "Booster",
+      booster1: "Booster 1",
+      booster2: "Booster 2",
+    };
+    return doses[doseId] || doseId;
+  };
+
+  const getStatusBadge = (status: string, date: string) => {
+    const vaccineDate = new Date(date);
+    const today = new Date();
+    const daysUntil = Math.floor(
+      (vaccineDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
+    );
+
+    if (status === "completed") {
+      return (
+        <Badge className="bg-green-500/20 text-green-700 border-green-500/50">
+          <CheckCircle2 className="h-3 w-3 mr-1" />
+          Completed
+        </Badge>
+      );
+    } else if (status === "scheduled") {
+      if (daysUntil <= 7) {
+        return (
+          <Badge className="bg-yellow-500/20 text-yellow-700 border-yellow-500/50">
+            <AlertCircle className="h-3 w-3 mr-1" />
+            Due Soon ({daysUntil}d)
+          </Badge>
+        );
+      }
+      return (
+        <Badge className="bg-blue-500/20 text-blue-700 border-blue-500/50">
+          <Calendar className="h-3 w-3 mr-1" />
+          Scheduled ({daysUntil}d)
+        </Badge>
+      );
+    }
+    return null;
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-background via-background to-primary/5 p-6">
+        <div className="max-w-6xl mx-auto space-y-6">
+          <Skeleton className="h-20 w-full" />
+          <div className="grid md:grid-cols-3 gap-4">
+            <Skeleton className="h-32" />
+            <Skeleton className="h-32" />
+            <Skeleton className="h-32" />
+          </div>
+          <Skeleton className="h-96" />
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !dashboardData) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-background via-background to-primary/5 p-6">
+        <div className="max-w-6xl mx-auto">
+          <Alert className="bg-red-50 border-red-200 dark:bg-red-950 dark:border-red-800">
+            <AlertCircle className="h-4 w-4" />
+            <AlertDescription className="text-red-700 dark:text-red-400">
+              {error || "Failed to load dashboard data"}
+            </AlertDescription>
+          </Alert>
+          <Button onClick={handleRefresh} className="mt-4">
+            <RefreshCw className="h-4 w-4 mr-2" />
+            Retry
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-950 to-blue-900 p-4 md:p-8">
-      <div className="max-w-7xl mx-auto space-y-6">
-        <div
-          ref={headerRef}
-          className="bg-gradient-to-r bg-blue-900/40 border-blue-500/30 rounded-xl p-6 shadow-xl border border-blue-400/30"
-        >
-          <h1 className="text-3xl font-bold text-white mb-2">
-            Welcome back, {userData.name}
-          </h1>
-          <p className="text-blue-100">ID: {userData.id}</p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div
-            ref={(el) => {
-              statsRef.current[0] = el;
-            }}
-            className="bg-blue-900/40 backdrop-blur-sm border border-blue-500/30 rounded-lg p-6 hover:border-blue-400/50 transition-all"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-blue-300 text-sm">Completed</p>
-                <p className="text-4xl font-bold text-blue-100">
-                  {totalVaccines}
-                </p>
-              </div>
-              <CheckCircle2 className="w-12 h-12 text-blue-400" />
-            </div>
+    <div className="min-h-screen bg-gradient-to-br from-background via-background to-primary/5 p-6">
+      <div className="max-w-6xl mx-auto space-y-6">
+        {/* Header */}
+        <div className="flex justify-between items-start md:items-center flex-col md:flex-row gap-4">
+          <div>
+            <h1 className="text-4xl font-bold text-foreground">
+              Welcome back, {dashboardData.full_name}
+            </h1>
+            <p className="text-muted-foreground mt-2">
+              NID: {dashboardData.nid_or_birth_registration_no}
+            </p>
           </div>
-          <div
-            ref={(el) => {
-              statsRef.current[1] = el;
-            }}
-            className="bg-blue-900/40 backdrop-blur-sm border border-blue-500/30 rounded-lg p-6 hover:border-blue-400/50 transition-all"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-blue-300 text-sm">Upcoming</p>
-                <p className="text-4xl font-bold text-blue-100">
-                  {upcomingCount}
-                </p>
-              </div>
-              <Calendar className="w-12 h-12 text-blue-400" />
-            </div>
-          </div>
-          <div
-            ref={(el) => {
-              statsRef.current[2] = el;
-            }}
-            className="bg-blue-900/40 backdrop-blur-sm border border-blue-500/30 rounded-lg p-6 hover:border-blue-400/50 transition-all"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-blue-300 text-sm">Due Soon</p>
-                <p className="text-4xl font-bold text-blue-100">{dueCount}</p>
-              </div>
-              <Clock className="w-12 h-12 text-blue-400" />
-            </div>
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              onClick={handleRefresh}
+              disabled={refreshing}
+              className="border-primary/30"
+            >
+              <RefreshCw
+                className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`}
+              />
+              Refresh
+            </Button>
+            <Button
+              variant="outline"
+              onClick={handleLogout}
+              className="border-red-300 text-red-600 hover:bg-red-50"
+            >
+              <LogOut className="h-4 w-4 mr-2" />
+              Logout
+            </Button>
           </div>
         </div>
 
-        <Tabs
-          value={activeTab}
-          onValueChange={(value) => setActiveTab(value as TabValue)}
-          className="space-y-4"
-        >
-          <TabsList className="bg-blue-900/40 border border-blue-500/30">
-            <TabsTrigger
-              value="overview"
-              className="data-[state=active]:bg-blue-600 data-[state=active]:text-white"
-            >
-              Overview
-            </TabsTrigger>
-            <TabsTrigger
-              value="completed"
-              className="data-[state=active]:bg-blue-600 data-[state=active]:text-white"
-            >
-              Completed
-            </TabsTrigger>
-            <TabsTrigger
-              value="upcoming"
-              className="data-[state=active]:bg-blue-600 data-[state=active]:text-white"
-            >
-              Upcoming
-            </TabsTrigger>
-            <TabsTrigger
-              value="due"
-              className="data-[state=active]:bg-blue-600 data-[state=active]:text-white"
-            >
-              Due
-            </TabsTrigger>
-            <TabsTrigger
-              value="wishlist"
-              className="data-[state=active]:bg-blue-600 data-[state=active]:text-white"
-            >
-              Wishlist
-            </TabsTrigger>
-          </TabsList>
+        {/* Stats Cards */}
+        <div className="grid md:grid-cols-3 gap-4">
+          <Card className="bg-card border-primary/20">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
+                <CheckCircle2 className="h-5 w-5 text-green-500" />
+                Completed
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-3xl font-bold text-foreground">
+                {dashboardData.completed}
+              </p>
+              <p className="text-xs text-muted-foreground mt-1">
+                vaccines taken
+              </p>
+            </CardContent>
+          </Card>
 
-          <TabsContent value="overview" className="space-y-4">
-            <Card
-              ref={(el) => {
-                cardsRef.current[0] = el;
-              }}
-              className="bg-blue-900/40 border-blue-500/30"
-            >
-              <CardHeader>
-                <CardTitle className="text-blue-100">Recent Activity</CardTitle>
-                <CardDescription className="text-blue-300">
-                  Your latest vaccination records
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {userData.completedVaccines.slice(0, 3).map((vaccine) => (
+          <Card className="bg-card border-primary/20">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
+                <Clock className="h-5 w-5 text-blue-500" />
+                Upcoming
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-3xl font-bold text-foreground">
+                {dashboardData.upcoming}
+              </p>
+              <p className="text-xs text-muted-foreground mt-1">scheduled</p>
+            </CardContent>
+          </Card>
+
+          <Card className="bg-card border-primary/20">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
+                <AlertCircle className="h-5 w-5 text-yellow-500" />
+                Urgent
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-3xl font-bold text-foreground">
+                {dashboardData.urgent}
+              </p>
+              <p className="text-xs text-muted-foreground mt-1">
+                action needed
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Upcoming Appointments */}
+        {dashboardData.future.length > 0 && (
+          <Card className="bg-card border-primary/20">
+            <CardHeader className="border-b border-primary/10">
+              <CardTitle className="text-primary flex items-center gap-2">
+                <Calendar className="h-5 w-5" />
+                Upcoming Appointments
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-6">
+              <div className="space-y-3">
+                {dashboardData.future.map((appointment) => (
                   <div
-                    key={vaccine.id}
-                    className="flex items-center justify-between p-3 bg-blue-950/50 rounded-lg border border-blue-500/20"
+                    key={appointment.appointment_id}
+                    className="p-4 bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-lg hover:border-blue-400 transition-colors"
                   >
-                    <div>
-                      <p className="font-semibold text-blue-100">
-                        {vaccine.name}
-                      </p>
-                      <p className="text-sm text-blue-300">
-                        {vaccine.dose} • {vaccine.date}
-                      </p>
-                      <p className="text-xs text-blue-400">
-                        Dose ID: {vaccine.doseId}
-                      </p>
+                    <div className="flex justify-between items-start mb-3">
+                      <div>
+                        <p className="font-semibold text-foreground">
+                          {formatVaccineName(appointment.vaccine_id)}
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                          {formatDoseId(appointment.dose_id)} •{" "}
+                          {formatDate(appointment.vaccination_date)}
+                        </p>
+                      </div>
+                      {getStatusBadge(
+                        appointment.status,
+                        appointment.vaccination_date
+                      )}
                     </div>
-                    <Badge className="bg-blue-600 text-white border-blue-400">
-                      Completed
-                    </Badge>
+                    <div className="grid md:grid-cols-3 gap-4 text-sm">
+                      <div>
+                        <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">
+                          Appointment ID
+                        </p>
+                        <p className="text-foreground font-mono">
+                          APT-{appointment.appointment_id}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">
+                          Center ID
+                        </p>
+                        <p className="text-foreground font-mono">
+                          CTR-{appointment.center_id}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">
+                          Staff ID
+                        </p>
+                        <p className="text-foreground font-mono">
+                          STF-{appointment.staff_id}
+                        </p>
+                      </div>
+                    </div>
                   </div>
                 ))}
-              </CardContent>
-            </Card>
-          </TabsContent>
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
-          <TabsContent value="completed" className="space-y-4">
-            {userData.completedVaccines.map((vaccine, index) => (
-              <Card
-                key={vaccine.id}
-                ref={(el) => {
-                  cardsRef.current[index + 1] = el;
-                }}
-                className="bg-blue-900/40 border-blue-500/30"
-              >
-                <CardHeader>
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-blue-100">
-                      {vaccine.name}
-                    </CardTitle>
-                    <Badge className="bg-blue-600 text-white">Completed</Badge>
-                  </div>
-                  <CardDescription className="text-blue-300">
-                    {vaccine.dose}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  <p className="text-sm text-blue-300">
-                    <span className="text-blue-400 font-semibold">Date:</span>{" "}
-                    {vaccine.date}
-                  </p>
-                  <p className="text-sm text-blue-300">
-                    <span className="text-blue-400 font-semibold">
-                      Dose ID:
-                    </span>{" "}
-                    {vaccine.doseId}
-                  </p>
-                  <Button
-                    onClick={() => handleDownloadCertificate(vaccine)}
-                    className="w-full bg-blue-600 hover:bg-blue-500 text-white"
+        {/* Vaccination History */}
+        {dashboardData.history.length > 0 && (
+          <Card className="bg-card border-primary/20">
+            <CardHeader className="border-b border-primary/10">
+              <CardTitle className="text-primary flex items-center gap-2">
+                <Activity className="h-5 w-5" />
+                Vaccination History
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-6">
+              <div className="space-y-3">
+                {dashboardData.history.map((appointment) => (
+                  <div
+                    key={appointment.appointment_id}
+                    className="p-4 bg-secondary/10 border border-primary/20 rounded-lg hover:border-primary/40 transition-colors"
                   >
-                    <Download className="w-4 h-4 mr-2" />
-                    Download Certificate
-                  </Button>
-                </CardContent>
-              </Card>
-            ))}
-          </TabsContent>
+                    <div className="flex justify-between items-start mb-3">
+                      <div>
+                        <p className="font-semibold text-foreground">
+                          {formatVaccineName(appointment.vaccine_id)}
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                          {formatDoseId(appointment.dose_id)} •{" "}
+                          {formatDate(appointment.vaccination_date)}
+                        </p>
+                      </div>
+                      {getStatusBadge(
+                        appointment.status,
+                        appointment.vaccination_date
+                      )}
+                    </div>
+                    <div className="grid md:grid-cols-3 gap-4 text-sm">
+                      <div>
+                        <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">
+                          Appointment ID
+                        </p>
+                        <p className="text-foreground font-mono">
+                          APT-{appointment.appointment_id}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">
+                          Center ID
+                        </p>
+                        <p className="text-foreground font-mono">
+                          CTR-{appointment.center_id}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">
+                          Staff ID
+                        </p>
+                        <p className="text-foreground font-mono">
+                          STF-{appointment.staff_id}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
-          <TabsContent value="upcoming" className="space-y-4">
-            {userData.upcomingVaccines.map((vaccine, index) => (
-              <Card
-                key={vaccine.id}
-                ref={(el) => {
-                  cardsRef.current[index + 10] = el;
-                }}
-                className="bg-blue-900/40 border-blue-500/30"
+        {/* Quick Actions */}
+        <div className="grid md:grid-cols-2 gap-4">
+          <Card className="bg-primary/10 border-primary/20">
+            <CardHeader>
+              <CardTitle className="text-primary flex items-center gap-2">
+                <Download className="h-5 w-5" />
+                Vaccination Certificate
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm text-muted-foreground mb-4">
+                Download your official vaccination certificate with all
+                completed doses
+              </p>
+              <Button
+                variant="outline"
+                className="w-full border-primary/30 text-foreground hover:bg-primary/10"
+                disabled={dashboardData.completed === 0}
               >
-                <CardHeader>
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-blue-100">
-                      {vaccine.name}
-                    </CardTitle>
-                    <Badge className="bg-blue-600 text-white">Scheduled</Badge>
-                  </div>
-                  <CardDescription className="text-blue-300">
-                    {vaccine.dose}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="space-y-1">
-                    <p className="text-sm text-blue-300">
-                      <Calendar className="w-4 h-4 inline mr-2 text-blue-400" />
-                      {vaccine.dueDate} at {vaccine.time}
-                    </p>
-                    <p className="text-sm text-blue-300">
-                      <MapPin className="w-4 h-4 inline mr-2 text-blue-400" />
-                      {vaccine.center}
-                    </p>
-                    <p className="text-xs text-blue-400">
-                      Dose ID: {vaccine.doseId}
-                    </p>
-                  </div>
-                  <Button
-                    onClick={() => handleCancelAppointment(vaccine)}
-                    variant="outline"
-                    className="w-full border-blue-500/50 text-blue-300 hover:bg-blue-900/50"
-                  >
-                    Cancel Appointment
-                  </Button>
-                </CardContent>
-              </Card>
-            ))}
-          </TabsContent>
+                <Download className="h-4 w-4 mr-2" />
+                Download Certificate
+              </Button>
+            </CardContent>
+          </Card>
 
-          <TabsContent value="due" className="space-y-4">
-            {userData.dueVaccines.map((vaccine, index) => (
-              <Card
-                key={vaccine.id}
-                ref={(el) => {
-                  cardsRef.current[index + 20] = el;
-                }}
-                className="bg-blue-900/40 border-blue-500/30"
-              >
-                <CardHeader>
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-blue-100">
-                      {vaccine.name}
-                    </CardTitle>
-                    <Badge className="bg-yellow-600 text-white">Due Soon</Badge>
-                  </div>
-                  <CardDescription className="text-blue-300">
-                    {vaccine.dose}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  <p className="text-sm text-blue-300">
-                    <span className="text-blue-400 font-semibold">Due by:</span>{" "}
-                    {vaccine.dueDate}
-                  </p>
-                  <p className="text-xs text-blue-400">
-                    Suggested Dose ID: {vaccine.recommendedDoseId}
-                  </p>
-                  <Button className="w-full bg-blue-600 hover:bg-blue-500 text-white">
-                    <Plus className="w-4 h-4 mr-2" />
-                    Schedule Appointment
-                  </Button>
-                </CardContent>
-              </Card>
-            ))}
-          </TabsContent>
-
-          <TabsContent value="wishlist" className="space-y-4">
-            {userData.wishlist.map((vaccine, index) => (
-              <Card
-                key={vaccine.id}
-                ref={(el) => {
-                  cardsRef.current[index + 30] = el;
-                }}
-                className="bg-blue-900/40 border-blue-500/30"
-              >
-                <CardHeader>
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-blue-100">
-                      {vaccine.name}
-                    </CardTitle>
-                    <Heart className="w-5 h-5 text-blue-400 fill-blue-400" />
-                  </div>
-                  <CardDescription className="text-blue-300">
-                    {vaccine.dose}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  <p className="text-sm text-blue-300">
-                    <Bell className="w-4 h-4 inline mr-2 text-blue-400" />
-                    Notifications enabled
-                  </p>
-                  <Button disabled className="w-full bg-blue-700 text-blue-300">
-                    Not Available Yet
-                  </Button>
-                </CardContent>
-              </Card>
-            ))}
-          </TabsContent>
-        </Tabs>
+          <Card className="bg-primary/10 border-primary/20">
+            <CardHeader>
+              <CardTitle className="text-primary flex items-center gap-2">
+                <TrendingUp className="h-5 w-5" />
+                Schedule Appointment
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm text-muted-foreground mb-4">
+                Book your next vaccination appointment at a nearby center
+              </p>
+              <Button className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold">
+                <Calendar className="h-4 w-4 mr-2" />
+                Book Now
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
       </div>
     </div>
   );

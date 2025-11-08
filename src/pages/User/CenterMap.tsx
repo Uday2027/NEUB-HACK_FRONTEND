@@ -16,56 +16,35 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Calendar, Users, Clock, Navigation, CheckCircle2 } from "lucide-react";
-import { gsap } from "gsap";
-import type { SortOption, VaccinationCenter } from "@/types";
+import {
+  Users,
+  Clock,
+  Navigation,
+  CheckCircle2,
+  MapPin,
+  Activity,
+  Search,
+  Loader2,
+  AlertCircle,
+  RefreshCw,
+} from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { useNavigate } from "react-router";
 
-const vaccinationCenters: VaccinationCenter[] = [
-  {
-    id: 1,
-    name: "City Medical Center",
-    address: "123 Main St, Downtown",
-    distance: 2.5,
-    capacity: 75,
-    currentLoad: 45,
-    availableSlots: ["9:00 AM", "10:00 AM", "2:00 PM", "4:00 PM"],
-    vaccines: ["COVID-19", "Influenza", "Hepatitis B"],
-    coordinates: { x: -2, y: 0, z: 2 },
-  },
-  {
-    id: 2,
-    name: "Community Health Clinic",
-    address: "456 Oak Ave, Westside",
-    distance: 4.1,
-    capacity: 50,
-    currentLoad: 38,
-    availableSlots: ["10:00 AM", "11:00 AM", "3:00 PM"],
-    vaccines: ["COVID-19", "Tetanus"],
-    coordinates: { x: 3, y: 0, z: -1 },
-  },
-  {
-    id: 3,
-    name: "Regional Hospital",
-    address: "789 Hospital Rd, Northside",
-    distance: 5.8,
-    capacity: 100,
-    currentLoad: 62,
-    availableSlots: ["8:00 AM", "9:00 AM", "1:00 PM", "5:00 PM"],
-    vaccines: ["COVID-19", "Influenza", "Hepatitis B", "Tetanus"],
-    coordinates: { x: -3, y: 0, z: -2 },
-  },
-  {
-    id: 4,
-    name: "Downtown Pharmacy",
-    address: "321 Elm St, Central",
-    distance: 1.8,
-    capacity: 30,
-    currentLoad: 28,
-    availableSlots: ["2:00 PM", "3:00 PM"],
-    vaccines: ["Influenza"],
-    coordinates: { x: 1, y: 0, z: 3 },
-  },
-];
+interface VaccinationCenter {
+  id: number;
+  name: string;
+  address: string;
+  distance: number;
+  capacity: number;
+  currentLoad: number;
+  availableSlots: string[];
+  vaccines: string[];
+  lat: number;
+  lng: number;
+}
+
+type SortOption = "distance" | "capacity";
 
 export default function CenterMap() {
   const [selectedCenter, setSelectedCenter] =
@@ -73,100 +52,240 @@ export default function CenterMap() {
   const [selectedTime, setSelectedTime] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortOption>("distance");
+  const [booking, setBooking] = useState(false);
   const [booked, setBooked] = useState(false);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const centerCardsRef = useRef<(HTMLDivElement | null)[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [userLocation, setUserLocation] = useState<{
+    lat: number;
+    lng: number;
+  } | null>(null);
+  const [centers, setCenters] = useState<VaccinationCenter[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [pendingApplication, setPendingApplication] = useState<any>(null);
+  const mapRef = useRef<HTMLDivElement>(null);
+  const leafletMapRef = useRef<any>(null);
+  const markersRef = useRef<any[]>([]);
+  const navigate = useNavigate();
 
+  // Check for pending application on mount
   useEffect(() => {
-    const ctx = gsap.context(() => {
-      gsap.from(centerCardsRef.current.filter(Boolean), {
-        y: 30,
-        opacity: 0,
-        stagger: 0.1,
-        duration: 0.6,
-        ease: "power3.out",
-      });
-    });
-
-    return () => ctx.revert();
+    const pending = localStorage.getItem("pendingApplication");
+    if (pending) {
+      setPendingApplication(JSON.parse(pending));
+    } else {
+      setError(
+        "No pending application found. Please apply for a vaccine first."
+      );
+    }
   }, []);
 
-  // Simple canvas visualization
+  // Get user location
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    if ("geolocation" in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const location = {
+            lat: position.coords.latitude,
+            lng: position.coords.longitude,
+          };
+          setUserLocation(location);
+          fetchNearbyCenters(location);
+        },
+        (err) => {
+          console.error("Geolocation error:", err);
+          const defaultLocation = { lat: 23.8103, lng: 90.4125 };
+          setUserLocation(defaultLocation);
+          fetchNearbyCenters(defaultLocation);
+        }
+      );
+    } else {
+      const defaultLocation = { lat: 23.8103, lng: 90.4125 };
+      setUserLocation(defaultLocation);
+      fetchNearbyCenters(defaultLocation);
+    }
+  }, []);
 
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+  const fetchNearbyCenters = (location: { lat: number; lng: number }) => {
+    setLoading(true);
+    setTimeout(() => {
+      const mockCenters: VaccinationCenter[] = [
+        {
+          id: 101,
+          name: "City Medical Center",
+          address: "123 Main St, Downtown",
+          distance: 2.5,
+          capacity: 75,
+          currentLoad: 45,
+          availableSlots: ["9:00 AM", "10:00 AM", "2:00 PM", "4:00 PM"],
+          vaccines: ["COVID-19", "Influenza", "Hepatitis B"],
+          lat: location.lat + 0.02,
+          lng: location.lng + 0.01,
+        },
+        {
+          id: 102,
+          name: "Community Health Clinic",
+          address: "456 Oak Ave, Westside",
+          distance: 4.1,
+          capacity: 50,
+          currentLoad: 38,
+          availableSlots: ["10:00 AM", "11:00 AM", "3:00 PM"],
+          vaccines: ["COVID-19", "Tetanus"],
+          lat: location.lat - 0.03,
+          lng: location.lng + 0.03,
+        },
+        {
+          id: 103,
+          name: "Regional Hospital",
+          address: "789 Hospital Rd, Northside",
+          distance: 5.8,
+          capacity: 100,
+          currentLoad: 62,
+          availableSlots: ["8:00 AM", "9:00 AM", "1:00 PM", "5:00 PM"],
+          vaccines: ["COVID-19", "Influenza", "Hepatitis B", "Tetanus"],
+          lat: location.lat + 0.04,
+          lng: location.lng - 0.02,
+        },
+        {
+          id: 104,
+          name: "Downtown Pharmacy",
+          address: "321 Elm St, Central",
+          distance: 1.8,
+          capacity: 30,
+          currentLoad: 28,
+          availableSlots: ["2:00 PM", "3:00 PM"],
+          vaccines: ["Influenza"],
+          lat: location.lat - 0.01,
+          lng: location.lng - 0.02,
+        },
+        {
+          id: 105,
+          name: "East Side Clinic",
+          address: "555 Park Ave, Eastside",
+          distance: 3.2,
+          capacity: 60,
+          currentLoad: 35,
+          availableSlots: ["9:00 AM", "11:00 AM", "1:00 PM", "3:00 PM"],
+          vaccines: ["COVID-19", "Influenza"],
+          lat: location.lat + 0.01,
+          lng: location.lng + 0.04,
+        },
+      ];
+      setCenters(mockCenters);
+      setLoading(false);
+    }, 1000);
+  };
 
-    canvas.width = canvas.offsetWidth;
-    canvas.height = 400;
+  // Initialize Leaflet map
+  useEffect(() => {
+    if (!mapRef.current || !userLocation || leafletMapRef.current) return;
 
-    const animate = () => {
-      // Background gradient
-      const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
-      gradient.addColorStop(0, "#1e3a8a");
-      gradient.addColorStop(1, "#0f172a");
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href =
+      "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css";
+    document.head.appendChild(link);
 
-      // Draw grid
-      ctx.strokeStyle = "#1e40af";
-      ctx.lineWidth = 1;
-      for (let i = 0; i < canvas.width; i += 50) {
-        ctx.beginPath();
-        ctx.moveTo(i, 0);
-        ctx.lineTo(i, canvas.height);
-        ctx.stroke();
-      }
-      for (let j = 0; j < canvas.height; j += 50) {
-        ctx.beginPath();
-        ctx.moveTo(0, j);
-        ctx.lineTo(canvas.width, j);
-        ctx.stroke();
-      }
+    const script = document.createElement("script");
+    script.src =
+      "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js";
+    script.onload = () => {
+      const L = (window as any).L;
 
-      // Draw center markers
-      vaccinationCenters.forEach((center) => {
-        const x = canvas.width / 2 + center.coordinates.x * 60;
-        const y = canvas.height / 2 + center.coordinates.z * 60;
-        const loadPercentage = center.currentLoad / center.capacity;
-        const color =
-          loadPercentage > 0.8
-            ? "#ef4444"
-            : loadPercentage > 0.6
-            ? "#f59e0b"
-            : "#10b981";
+      const map = L.map(mapRef.current).setView(
+        [userLocation.lat, userLocation.lng],
+        13
+      );
 
-        // Pulsing circle
-        const pulseRadius = 20 + Math.sin(Date.now() / 500) * 5;
-        ctx.beginPath();
-        ctx.arc(x, y, pulseRadius, 0, Math.PI * 2);
-        ctx.fillStyle = color + "30";
-        ctx.fill();
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "© OpenStreetMap contributors",
+        maxZoom: 19,
+      }).addTo(map);
 
-        // Main marker
-        ctx.beginPath();
-        ctx.arc(x, y, 12, 0, Math.PI * 2);
-        ctx.fillStyle = color;
-        ctx.fill();
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 2;
-        ctx.stroke();
-
-        // Label
-        ctx.fillStyle = "#e0f2fe";
-        ctx.font = "12px sans-serif";
-        ctx.fillText(center.name.split(" ")[0], x - 20, y + 30);
+      const userIcon = L.divIcon({
+        html: `<div style="background: #3b82f6; width: 20px; height: 20px; border-radius: 50%; border: 3px solid white; box-shadow: 0 2px 8px rgba(0,0,0,0.3);"></div>`,
+        className: "",
+        iconSize: [20, 20],
+        iconAnchor: [10, 10],
       });
 
-      requestAnimationFrame(animate);
+      L.marker([userLocation.lat, userLocation.lng], { icon: userIcon })
+        .addTo(map)
+        .bindPopup("<b>Your Location</b>")
+        .openPopup();
+
+      leafletMapRef.current = map;
     };
+    document.head.appendChild(script);
 
-    animate();
-  }, []);
+    return () => {
+      if (leafletMapRef.current) {
+        leafletMapRef.current.remove();
+        leafletMapRef.current = null;
+      }
+    };
+  }, [userLocation]);
 
-  const filteredCenters = vaccinationCenters
+  // Update markers
+  useEffect(() => {
+    if (!leafletMapRef.current || centers.length === 0) return;
+
+    const L = (window as any).L;
+    if (!L) return;
+
+    markersRef.current.forEach((marker) => marker.remove());
+    markersRef.current = [];
+
+    centers.forEach((center) => {
+      const percentage = (center.currentLoad / center.capacity) * 100;
+      let color = "#10b981";
+      if (percentage >= 80) color = "#ef4444";
+      else if (percentage >= 60) color = "#f59e0b";
+
+      const icon = L.divIcon({
+        html: `<div style="background: ${color}; width: 32px; height: 32px; border-radius: 50%; border: 3px solid white; box-shadow: 0 2px 8px rgba(0,0,0,0.3); display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; font-size: 16px;">+</div>`,
+        className: "",
+        iconSize: [32, 32],
+        iconAnchor: [16, 16],
+      });
+
+      const marker = L.marker([center.lat, center.lng], { icon })
+        .addTo(leafletMapRef.current)
+        .bindPopup(
+          `<b>${center.name}</b><br>${center.address}<br>${center.distance} km away`
+        )
+        .on("click", () => {
+          setSelectedCenter(center);
+          setSelectedTime("");
+        });
+
+      markersRef.current.push(marker);
+    });
+  }, [centers]);
+
+  useEffect(() => {
+    if (!leafletMapRef.current || !selectedCenter) return;
+
+    const L = (window as any).L;
+    if (!L) return;
+
+    leafletMapRef.current.setView(
+      [selectedCenter.lat, selectedCenter.lng],
+      14,
+      {
+        animate: true,
+        duration: 0.5,
+      }
+    );
+
+    const marker = markersRef.current.find(
+      (m, index) => centers[index]?.id === selectedCenter.id
+    );
+    if (marker) {
+      marker.openPopup();
+    }
+  }, [selectedCenter, centers]);
+
+  const filteredCenters = centers
     .filter(
       (center) =>
         center.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -179,199 +298,434 @@ export default function CenterMap() {
       return 0;
     });
 
-  const handleBookAppointment = () => {
-    if (selectedCenter && selectedTime) {
-      setBooked(true);
-      const successElement = document.querySelector(".booking-success");
-      if (successElement) {
-        gsap.from(successElement, {
-          scale: 0.8,
-          opacity: 0,
-          duration: 0.5,
-          ease: "back.out(1.7)",
-        });
+  const handleBookAppointment = async () => {
+    if (!selectedCenter || !selectedTime || !pendingApplication) {
+      setError("Please select both a center and time slot");
+      return;
+    }
+
+    setBooking(true);
+    setError(null);
+
+    try {
+      // Get auth token
+      const authToken = localStorage.getItem("authToken");
+      if (!authToken) {
+        throw new Error("Not authenticated. Please login again.");
       }
+
+      // Get current timestamp for created_at field
+      const currentTimestamp = new Date().toISOString();
+
+      // Parse user_id to ensure it's an integer
+      let userId = pendingApplication.user_id;
+      if (typeof userId === "string") {
+        // Try to parse if it's a numeric string
+        const parsed = parseInt(userId, 10);
+        userId = isNaN(parsed) ? 999999 : parsed;
+      } else if (typeof userId !== "number") {
+        userId = 999999; // Default fallback integer
+      }
+
+      // Prepare final application data with all required and fallback fields
+      const applicationData = {
+        // Required fields from pending application
+        appointment_id:
+          pendingApplication.appointment_id ||
+          Math.floor(Math.random() * 900000) + 100000,
+        user_id: userId,
+        vaccine_id: pendingApplication.vaccine_id || "covishield",
+        dose_id: pendingApplication.dose_id || "dose1",
+        vaccination_date:
+          pendingApplication.vaccination_date ||
+          new Date().toISOString().split("T")[0],
+
+        // Fields filled from center selection
+        center_id: selectedCenter.id,
+        status: "scheduled",
+
+        // Default/fallback fields
+        staff_id: pendingApplication.staff_id || 1001,
+        scheduled_time: selectedTime || "10:00 AM",
+        created_at: currentTimestamp,
+        updated_at: currentTimestamp,
+
+        // Additional patient info if available
+        patient_name: pendingApplication.patient_name || "Default Patient",
+        patient_age: pendingApplication.patient_age || 25,
+        patient_contact: pendingApplication.patient_contact || "01700000000",
+        patient_address: selectedCenter.address,
+
+        // Additional metadata
+        notes: `Booked via web portal at ${selectedCenter.name}`,
+        confirmation_code: `VACC-${
+          Math.floor(Math.random() * 900000) + 100000
+        }`,
+      };
+
+      console.log(
+        "Submitting application with complete data:",
+        applicationData
+      );
+
+      const response = await fetch(
+        "http://192.168.0.115:8000/applications/apply/",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify(applicationData),
+        }
+      );
+
+      console.log("Response status:", response.status);
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error("Error response:", errorText);
+
+        // Try to parse error details
+        let errorMessage = `Failed to book appointment: ${response.status}`;
+        try {
+          const errorJson = JSON.parse(errorText);
+          errorMessage = errorJson.detail || errorJson.message || errorMessage;
+        } catch {
+          errorMessage = errorText || errorMessage;
+        }
+
+        throw new Error(errorMessage);
+      }
+
+      const result = await response.json();
+      console.log("Booking successful:", result);
+
+      // Clear pending application
+      localStorage.removeItem("pendingApplication");
+
+      setBooked(true);
+
+      // Redirect to dashboard after 3 seconds
       setTimeout(() => {
-        setBooked(false);
-        setSelectedCenter(null);
-        setSelectedTime("");
+        navigate("/dashboard");
       }, 3000);
+    } catch (err) {
+      console.error("Booking error:", err);
+      setError(
+        err instanceof Error ? err.message : "Failed to book appointment"
+      );
+    } finally {
+      setBooking(false);
     }
   };
 
-  const getCapacityColor = (center: VaccinationCenter): string => {
+  const getCapacityInfo = (center: VaccinationCenter) => {
     const percentage = (center.currentLoad / center.capacity) * 100;
-    if (percentage >= 80) return "text-red-400";
-    if (percentage >= 60) return "text-yellow-400";
-    return "text-green-400";
+    if (percentage >= 80) {
+      return {
+        color: "text-red-600",
+        bg: "bg-red-50",
+        border: "border-red-200",
+        text: "Almost Full",
+      };
+    }
+    if (percentage >= 60) {
+      return {
+        color: "text-yellow-600",
+        bg: "bg-yellow-50",
+        border: "border-yellow-200",
+        text: "Getting Busy",
+      };
+    }
+    return {
+      color: "text-green-600",
+      bg: "bg-green-50",
+      border: "border-green-200",
+      text: "Available",
+    };
   };
 
-  const getCapacityBadge = (center: VaccinationCenter): string => {
-    const percentage = (center.currentLoad / center.capacity) * 100;
-    if (percentage >= 80) return "bg-red-600/30 text-red-300 border-red-500/50";
-    if (percentage >= 60)
-      return "bg-yellow-600/30 text-yellow-300 border-yellow-500/50";
-    return "bg-green-600/30 text-green-300 border-green-500/50";
-  };
-
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-950 via-slate-900 to-blue-900 p-4 md:p-8">
-      <div className="max-w-7xl mx-auto space-y-6">
-        <div className="bg-blue-900/40 border-blue-500/30 rounded-xl p-6 shadow-xl border border-blue-400/30">
-          <h1 className="text-3xl font-bold text-white mb-2">
-            Vaccination Centers
-          </h1>
-          <p className="text-blue-100">
-            Find and book appointments at nearby centers
-          </p>
-        </div>
-
-        {booked && (
-          <div className="booking-success bg-blue-600 border border-blue-400 rounded-lg p-4">
-            <div className="flex items-center gap-3">
-              <CheckCircle2 className="w-6 h-6 text-white" />
-              <div>
-                <p className="font-semibold text-white">
-                  Appointment Confirmed!
-                </p>
-                <p className="text-sm text-blue-100">
-                  You will receive a confirmation email and SMS shortly.
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <Card className="bg-blue-900/40 border-blue-500/30">
+  if (!pendingApplication && !loading) {
+    return (
+      <div className="min-h-screen bg-slate-50 p-4 md:p-8 flex items-center justify-center">
+        <Card className="max-w-md">
           <CardHeader>
-            <CardTitle className="text-blue-100">Interactive Map</CardTitle>
-            <CardDescription className="text-blue-300">
-              Visualize center locations and availability
-            </CardDescription>
+            <CardTitle className="text-red-600">
+              No Pending Application
+            </CardTitle>
           </CardHeader>
-          <CardContent>
-            <canvas ref={canvasRef} className="w-full h-[400px] rounded-lg" />
+          <CardContent className="space-y-4">
+            <p className="text-muted-foreground">
+              Please apply for a vaccine first before selecting a center.
+            </p>
+            <Button
+              onClick={() => navigate("/apply-vaccine")}
+              className="w-full"
+            >
+              Go to Apply Vaccine
+            </Button>
           </CardContent>
         </Card>
+      </div>
+    );
+  }
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Input
-            placeholder="Search centers..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="bg-blue-950/50 border-blue-500/30 text-blue-100 placeholder:text-blue-400"
-          />
-          <Select
-            value={sortBy}
-            onValueChange={(value) => setSortBy(value as SortOption)}
-          >
-            <SelectTrigger className="bg-blue-950/50 border-blue-500/30 text-blue-100">
-              <SelectValue placeholder="Sort by" />
-            </SelectTrigger>
-            <SelectContent className="bg-blue-900 border-blue-500/30">
-              <SelectItem value="distance" className="text-blue-100">
-                Nearest First
-              </SelectItem>
-              <SelectItem value="capacity" className="text-blue-100">
-                Most Available
-              </SelectItem>
-            </SelectContent>
-          </Select>
+  return (
+    <div className="min-h-screen bg-slate-50 p-4 md:p-8">
+      <div className="max-w-7xl mx-auto space-y-6">
+        {/* Header */}
+        <div className="text-center space-y-2">
+          <div className="flex items-center justify-center gap-2 mb-2">
+            <Activity className="h-8 w-8 text-blue-600" />
+            <h1 className="text-4xl font-bold text-slate-900">
+              Select Vaccination Center
+            </h1>
+          </div>
+          {pendingApplication && (
+            <p className="text-slate-600 text-lg">
+              Vaccine:{" "}
+              <span className="font-semibold">
+                {pendingApplication.vaccine_id}
+              </span>{" "}
+              | Dose:{" "}
+              <span className="font-semibold">
+                {pendingApplication.dose_id}
+              </span>{" "}
+              | Date:{" "}
+              <span className="font-semibold">
+                {pendingApplication.vaccination_date}
+              </span>
+            </p>
+          )}
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {filteredCenters.map((center, index) => (
-            <Card
-              key={center.id}
-              ref={(el) => {
-                centerCardsRef.current[index] = el;
-              }}
-              className={`bg-blue-900/40 border-blue-500/30 cursor-pointer transition-all hover:border-blue-400 ${
-                selectedCenter?.id === center.id ? "ring-2 ring-blue-500" : ""
-              }`}
-              onClick={() => setSelectedCenter(center)}
-            >
-              <CardHeader>
-                <div className="flex items-start justify-between">
+        {/* Success Alert */}
+        {booked && (
+          <Alert className="bg-green-50 border-green-200 text-green-800">
+            <CheckCircle2 className="h-5 w-5 text-green-600" />
+            <AlertDescription className="font-medium">
+              Appointment confirmed! Redirecting to dashboard...
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {/* Error Alert */}
+        {error && (
+          <Alert className="bg-red-50 border-red-200 text-red-800">
+            <AlertCircle className="h-5 w-5 text-red-600" />
+            <AlertDescription className="font-medium">{error}</AlertDescription>
+          </Alert>
+        )}
+
+        {/* Loading State */}
+        {loading && (
+          <Alert className="bg-blue-50 border-blue-200 text-blue-800">
+            <Loader2 className="h-5 w-5 text-blue-600 animate-spin" />
+            <AlertDescription className="font-medium">
+              Finding vaccination centers near you...
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {/* Main Content Grid */}
+        <div className="grid lg:grid-cols-3 gap-6">
+          {/* Map Section */}
+          <div className="lg:col-span-2 space-y-4">
+            <Card className="border-slate-200 shadow-lg">
+              <CardHeader className="border-b border-slate-100">
+                <div className="flex items-center justify-between">
                   <div>
-                    <CardTitle className="text-blue-100">
-                      {center.name}
+                    <CardTitle className="text-slate-900 flex items-center gap-2">
+                      <MapPin className="h-5 w-5 text-blue-600" />
+                      Real-Time Map
                     </CardTitle>
-                    <CardDescription className="text-blue-300 mt-1">
-                      {center.address}
+                    <CardDescription className="text-slate-600">
+                      Click on a center marker to view details and book
                     </CardDescription>
                   </div>
-                  <Badge className={getCapacityBadge(center)}>
-                    {center.capacity - center.currentLoad} available
-                  </Badge>
+                  <div className="flex items-center gap-2 text-sm text-slate-600">
+                    <div className="w-3 h-3 rounded-full bg-blue-600"></div>
+                    <span>Your Location</span>
+                  </div>
                 </div>
               </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="flex items-center gap-2 text-sm text-blue-300">
-                  <Navigation className="w-4 h-4 text-blue-400" />
-                  {center.distance} km away
-                </div>
-                <div className="flex items-center gap-2 text-sm">
-                  <Users className="w-4 h-4 text-blue-400" />
-                  <span className={getCapacityColor(center)}>
-                    {center.currentLoad}/{center.capacity} capacity
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {center.vaccines.map((vaccine) => (
-                    <Badge
-                      key={vaccine}
-                      variant="outline"
-                      className="bg-blue-950/50 text-blue-300 border-blue-500/30"
-                    >
-                      {vaccine}
-                    </Badge>
-                  ))}
+              <CardContent className="p-0">
+                <div
+                  ref={mapRef}
+                  className="w-full h-[500px] rounded-b-lg"
+                  style={{ background: "#e5e7eb" }}
+                />
+                <div className="flex items-center justify-center gap-6 p-4 text-sm border-t border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <div className="w-3 h-3 rounded-full bg-green-500"></div>
+                    <span className="text-slate-600">Available</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="w-3 h-3 rounded-full bg-yellow-500"></div>
+                    <span className="text-slate-600">Busy</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="w-3 h-3 rounded-full bg-red-500"></div>
+                    <span className="text-slate-600">Almost Full</span>
+                  </div>
                 </div>
               </CardContent>
             </Card>
-          ))}
-        </div>
 
-        {selectedCenter && (
-          <Card className="bg-blue-900/40 border-blue-500/30">
-            <CardHeader>
-              <CardTitle className="text-blue-100">
-                Book Appointment at {selectedCenter.name}
-              </CardTitle>
-              <CardDescription className="text-blue-300">
-                Select a time slot
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                {selectedCenter.availableSlots.map((slot) => (
+            {/* Booking Section */}
+            {selectedCenter && (
+              <Card className="border-blue-200 shadow-lg bg-blue-50">
+                <CardHeader className="border-b border-blue-100">
+                  <CardTitle className="text-blue-900">
+                    Book at {selectedCenter.name}
+                  </CardTitle>
+                  <CardDescription className="text-blue-700">
+                    {selectedCenter.address}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="pt-6 space-y-4">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900 mb-3">
+                      Available Time Slots
+                    </p>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {selectedCenter.availableSlots.map((slot) => (
+                        <Button
+                          key={slot}
+                          variant={
+                            selectedTime === slot ? "default" : "outline"
+                          }
+                          onClick={() => setSelectedTime(slot)}
+                          className={
+                            selectedTime === slot
+                              ? "bg-blue-600 hover:bg-blue-700 text-white"
+                              : "border-blue-300 text-slate-700 hover:bg-blue-100 bg-white"
+                          }
+                        >
+                          <Clock className="h-4 w-4 mr-1" />
+                          {slot}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+
                   <Button
-                    key={slot}
-                    variant={selectedTime === slot ? "default" : "outline"}
-                    onClick={() => setSelectedTime(slot)}
-                    className={
-                      selectedTime === slot
-                        ? "bg-blue-600 text-white"
-                        : "border-blue-500/30 text-blue-300 hover:bg-blue-900/50"
-                    }
+                    onClick={handleBookAppointment}
+                    disabled={!selectedTime || booking || booked}
+                    className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold h-12"
                   >
-                    <Clock className="w-4 h-4 mr-2" />
-                    {slot}
+                    {booking ? (
+                      <>
+                        <RefreshCw className="h-5 w-5 mr-2 animate-spin" />
+                        Booking...
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="h-5 w-5 mr-2" />
+                        Confirm Booking
+                      </>
+                    )}
                   </Button>
-                ))}
-              </div>
-              <Button
-                onClick={handleBookAppointment}
-                disabled={!selectedTime}
-                className="w-full bg-blue-600 hover:bg-blue-500 text-white disabled:bg-blue-900 disabled:text-blue-400"
-              >
-                <Calendar className="w-4 h-4 mr-2" />
-                Confirm Booking
-              </Button>
-            </CardContent>
-          </Card>
-        )}
+                </CardContent>
+              </Card>
+            )}
+          </div>
+
+          {/* Centers List Section */}
+          <div className="space-y-4">
+            <Card className="border-slate-200 shadow-lg">
+              <CardHeader className="border-b border-slate-100">
+                <CardTitle className="text-slate-900">Find Centers</CardTitle>
+              </CardHeader>
+              <CardContent className="pt-6 space-y-3">
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-slate-400" />
+                  <Input
+                    placeholder="Search centers..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="pl-10 border-slate-300 bg-white"
+                  />
+                </div>
+                <Select
+                  value={sortBy}
+                  onValueChange={(value) => setSortBy(value as SortOption)}
+                >
+                  <SelectTrigger className="border-slate-300 bg-white">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="distance">Nearest First</SelectItem>
+                    <SelectItem value="capacity">Most Available</SelectItem>
+                  </SelectContent>
+                </Select>
+              </CardContent>
+            </Card>
+
+            <div className="space-y-3 max-h-[600px] overflow-y-auto pr-2">
+              {filteredCenters.map((center) => {
+                const capacityInfo = getCapacityInfo(center);
+                return (
+                  <Card
+                    key={center.id}
+                    className={`cursor-pointer transition-all hover:shadow-md border-2 ${
+                      selectedCenter?.id === center.id
+                        ? "border-blue-500 shadow-md"
+                        : "border-slate-200"
+                    }`}
+                    onClick={() => setSelectedCenter(center)}
+                  >
+                    <CardContent className="p-4 space-y-3">
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <h3 className="font-semibold text-slate-900">
+                            {center.name}
+                          </h3>
+                          <p className="text-sm text-slate-600">
+                            {center.address}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <Badge
+                          className={`${capacityInfo.bg} ${capacityInfo.color} ${capacityInfo.border} border`}
+                        >
+                          {capacityInfo.text}
+                        </Badge>
+                        <span className="text-sm text-slate-600 flex items-center gap-1">
+                          <Navigation className="h-4 w-4 text-blue-600" />
+                          {center.distance} km
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2 text-sm text-slate-600">
+                        <Users className="h-4 w-4 text-blue-600" />
+                        <span>
+                          {center.currentLoad}/{center.capacity} capacity
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1">
+                        {center.vaccines.map((vaccine) => (
+                          <Badge
+                            key={vaccine}
+                            variant="secondary"
+                            className="bg-blue-100 text-blue-700 border-blue-200 text-xs"
+                          >
+                            {vaccine}
+                          </Badge>
+                        ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -14,7 +14,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import gsap from "gsap";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router";
 
 const verificationSchema = z.object({
   code: z
@@ -29,7 +29,9 @@ type VerificationFormValues = z.infer<typeof verificationSchema>;
 function VerifyPage({ className, ...props }: React.ComponentProps<"div">) {
   const [verified, setVerified] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const formRef = useRef<HTMLFormElement>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isResending, setIsResending] = useState(false);
+  const formRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const location = useLocation();
@@ -143,14 +145,32 @@ function VerifyPage({ className, ...props }: React.ComponentProps<"div">) {
   }, []);
 
   const onSubmit = async (data: VerificationFormValues) => {
-    try {
-      setError(null);
-      // Here you would typically make an API call to verify the code
-      // For now, we'll simulate a successful verification
-      console.log("Verifying code:", data.code, "for identifier:", identifier);
+    setError(null);
+    setIsLoading(true);
 
-      // Simulate API call delay
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+    try {
+      // Call the verify/confirm API
+      const response = await fetch(
+        "http://192.168.0.153:8080/auth/verify/confirm",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            email: identifier,
+            otp: data.code,
+          }),
+        }
+      );
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null);
+        throw new Error(errorData?.message || "Invalid verification code");
+      }
+
+      const result = await response.json();
+      console.log("Verification successful:", result);
 
       setVerified(true);
 
@@ -162,25 +182,50 @@ function VerifyPage({ className, ...props }: React.ComponentProps<"div">) {
           },
         });
       }, 2000);
-    } catch {
-      setError("Failed to verify code. Please try again.");
+    } catch (error) {
+      console.error("Verification error:", error);
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Failed to verify code. Please try again."
+      );
+    } finally {
+      setIsLoading(false);
     }
   };
 
   const resendCode = async () => {
+    setError(null);
+    setIsResending(true);
+
     try {
-      setError(null);
-      // Here you would typically make an API call to resend the verification code
-      // For now, we'll just simulate it
-      console.log("Resending code to:", identifier);
+      // Call the verify API to resend OTP
+      const response = await fetch("http://192.168.0.153:8080/auth/verify", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: identifier,
+        }),
+      });
 
-      // Simulate API call delay
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null);
+        throw new Error(errorData?.message || "Failed to resend code");
+      }
 
-      // Show success message
-      setError("A new verification code has been sent!");
-    } catch {
-      setError("Failed to resend code. Please try again.");
+      console.log("OTP resent successfully");
+      setError("A new verification code has been sent to your email!");
+    } catch (error) {
+      console.error("Resend error:", error);
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Failed to resend code. Please try again."
+      );
+    } finally {
+      setIsResending(false);
     }
   };
 
@@ -232,14 +277,21 @@ function VerifyPage({ className, ...props }: React.ComponentProps<"div">) {
         </CardHeader>
         <CardContent>
           {verified && (
-            <Alert className="mb-4">
+            <Alert className="mb-4 bg-green-50 border-green-200">
               <AlertDescription className="text-green-700">
                 Account verified successfully! Redirecting to login...
               </AlertDescription>
             </Alert>
           )}
           {error && (
-            <Alert className="mb-4">
+            <Alert
+              className={cn(
+                "mb-4",
+                error.includes("sent")
+                  ? "bg-green-50 border-green-200"
+                  : "bg-red-50 border-red-200"
+              )}
+            >
               <AlertDescription
                 className={
                   error.includes("sent") ? "text-green-700" : "text-red-700"
@@ -249,11 +301,7 @@ function VerifyPage({ className, ...props }: React.ComponentProps<"div">) {
               </AlertDescription>
             </Alert>
           )}
-          <form
-            ref={formRef}
-            onSubmit={handleSubmit(onSubmit)}
-            className="space-y-4"
-          >
+          <div ref={formRef} className="space-y-4">
             <div className="space-y-2 form-field">
               <Input
                 id="code"
@@ -272,10 +320,12 @@ function VerifyPage({ className, ...props }: React.ComponentProps<"div">) {
 
             <Button
               ref={buttonRef}
-              type="submit"
+              type="button"
               className="w-full bg-blue-600 transition-none"
+              disabled={isLoading || verified}
+              onClick={handleSubmit(onSubmit)}
             >
-              Verify Account
+              {isLoading ? "Verifying..." : "Verify Account"}
             </Button>
 
             <div className="text-center space-y-2">
@@ -283,13 +333,13 @@ function VerifyPage({ className, ...props }: React.ComponentProps<"div">) {
               <button
                 type="button"
                 onClick={resendCode}
-                className="text-sm text-primary hover:underline"
-                disabled={verified}
+                className="text-sm text-primary hover:underline disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={verified || isResending}
               >
-                Resend Code
+                {isResending ? "Resending..." : "Resend Code"}
               </button>
             </div>
-          </form>
+          </div>
         </CardContent>
       </Card>
     </div>
